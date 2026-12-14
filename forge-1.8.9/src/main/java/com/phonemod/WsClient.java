@@ -29,7 +29,7 @@ final class WsClient {
 		void onClose(WsClient ws, String error);
 	}
 
-	static final int MAX_MESSAGE = 1 << 20;
+	static final int MAX_MESSAGE = 4 << 20; // browser frames (base64 JPEG) can be a few hundred KB
 	private static final SecureRandom RND = new SecureRandom();
 
 	private final URI uri;

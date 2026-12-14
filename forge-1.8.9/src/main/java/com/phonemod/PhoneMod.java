@@ -56,6 +56,12 @@ public class PhoneMod {
 		while (DOCK.isPressed()) if (mc.currentScreen == null) { PhoneConfig.I.docked = !PhoneConfig.I.docked; PhoneConfig.save(); }
 	}
 
+	/** FaceTime camera picture, taken before the HUD is drawn so it shows only the world. */
+	@SubscribeEvent
+	public void onHudPre(RenderGameOverlayEvent.Pre e) {
+		if (e.type == RenderGameOverlayEvent.ElementType.ALL) VideoFeed.beforePhoneDraw();
+	}
+
 	/** Incoming-call banner and the docked phone / call overlay. */
 	@SubscribeEvent
 	public void onHud(RenderGameOverlayEvent.Post e) {

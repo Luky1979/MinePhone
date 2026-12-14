@@ -33,6 +33,7 @@ public final class Avatar extends EntityOtherPlayerMP {
 	}
 
 	@Override public ResourceLocation getLocationSkin() { return skin; }
+	void setSkin(ResourceLocation rl) { if (rl != null) skin = rl; }
 	@Override public boolean hasSkin() { return true; }
 	@Override public String getSkinType() { return DefaultPlayerSkin.getSkinType(getUniqueID()); }
 

@@ -767,13 +767,13 @@ public final class PhoneUi {
 	private static void web(GuiGraphics g) {
 		header(g, webFree ? "" : webTitle);
 		if (!WebView.installed()) {
-			hint2(g, "No built-in browser on this", 70); hint2(g, "Minecraft version.", 82);
+			hint2(g, "No Chrome, Edge or Brave found", 70); hint2(g, "for the built-in browser.", 82);
 			rr(g, 12, 110, W - 24, 22, 11, BLUE);
 			textC(g, "Open in browser", W / 2, 117, 0.9f, WHITE);
 			hit(12, 110, W - 24, 22, f -> confirmUrl(webUrl));
 			return;
 		}
-		if (!WebView.ready()) { hint2(g, "Loading browser…", 70); hint2(g, "(MCEF downloads Chromium on first start)", 84); return; }
+		if (!WebView.ready()) { WebView.open(webUrl, WV_W, wvH()); hint2(g, fit(WebView.status(), W - 20), 70); return; }
 		if (webFree) { // address bar
 			boolean ed = editing && editTarget.equals("url");
 			rr(g, 6, 20, W - 12, 18, 9, 0xFF2C2C2E);
@@ -891,7 +891,7 @@ public final class PhoneUi {
 				case 0: toggleCircle(g, cx, cy, MIC, CallManager.muted, "mute", () -> { CallManager.muted = !CallManager.muted; }); break;
 				case 1: toggleCircle(g, cx, cy, SPEAKER, c.speaker, "speaker", () -> { c.speaker = !c.speaker; PhoneConfig.save(); }); break;
 				case 2: if (v) toggleCircle(g, cx, cy, CAMERA, CallManager.camOn, "camera", () -> { CallManager.camOn = !CallManager.camOn; }); else addBtn(g, cx, cy); break;
-				case 3: toggleCircle(g, cx, cy, FLIP, CallManager.flip, "flip", () -> { CallManager.flip = !CallManager.flip; }); break;
+				case 3: toggleCircle(g, cx, cy, FLIP, CallManager.flip, "selfie", () -> { CallManager.flip = !CallManager.flip; }); break; // 1.8.9: flip = front camera
 				default: addBtn(g, cx, cy);
 			}
 		}
@@ -940,7 +940,7 @@ public final class PhoneUi {
 
 	private static void videoView(GuiGraphics g, long now, String secs) {
 		rrGrad(g, 0, 0, W, H, 14, 0xFF3B5B7A, 0xFF16222E);
-		boolean flip = CallManager.flip;
+		boolean flip = false; // 1.8.9 port: flip switches the own camera to a selfie (see Selfie) instead of swapping the views
 		clip(g, 2, 2, W - 4, H - 4);
 		Tex big = flip ? VideoFeed.local() : VideoFeed.remote();
 		boolean mainOk = big != null;

@@ -54,7 +54,7 @@ public final class Gfx {
 		GlStateManager.enableTexture2D();
 		GlStateManager.enableBlend();
 		GlStateManager.disableAlpha();
-		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA); // alpha accumulates: no holes in offscreen targets
 		GlStateManager.color(((tint >> 16) & 255) / 255f, ((tint >> 8) & 255) / 255f, (tint & 255) / 255f, ((tint >>> 24) & 255) / 255f);
 		Tessellator t = Tessellator.getInstance();
 		WorldRenderer b = t.getWorldRenderer();
@@ -80,7 +80,19 @@ public final class Gfx {
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
 		ResourceLocation rl = new ResourceLocation("phone", path);
 		Minecraft.getMinecraft().getTextureManager().loadTexture(rl, t);
-		return new Tex(rl);
+		return new Tex(rl, t, w, h);
+	}
+
+	/** Puts new pixels into an existing dynamic texture of the same size (no new GL texture per video frame), else makes a new one. */
+	public static Tex update(Tex old, String path, int w, int h, int[] argb) {
+		if (old != null && old.dyn() instanceof DynamicTexture && old.w() == w && old.h() == h) {
+			DynamicTexture t = (DynamicTexture) old.dyn();
+			System.arraycopy(argb, 0, t.getTextureData(), 0, Math.min(argb.length, w * h));
+			t.updateDynamicTexture();
+			return old;
+		}
+		if (old != null) release(old);
+		return register(path, w, h, argb);
 	}
 
 	/** Player head (face + hat layer) from the skin. */
@@ -91,13 +103,16 @@ public final class Gfx {
 		quad(x, y, size, size, 40 / 64f, 8 / 64f, 48 / 64f, 16 / 64f, 0xFFFFFFFF);
 	}
 
-	/** Renders the avatar facing the viewer, feet at (cx, cy); like GuiInventory.drawEntityOnScreen without mouse tracking. */
+	/**
+	 * Renders the avatar facing the viewer, centered on (cx, cy) like the Fabric version's renderEntityInInventory call
+	 * (sc = GUI units per block). Afterwards the depth buffer is cleared, so the 2D UI drawn later stays in front of it.
+	 */
 	public static void entity(GuiGraphics g, Avatar a, float cx, float cy, int sc) {
 		boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
 		GlStateManager.enableColorMaterial();
 		GlStateManager.enableDepth();
 		GlStateManager.pushMatrix();
-		GlStateManager.translate(cx, cy, 50f);
+		GlStateManager.translate(cx, cy + a.height / 2f * sc, 50f); // entity origin is at the feet
 		GlStateManager.scale(-sc, sc, sc);
 		GlStateManager.rotate(180f, 0f, 0f, 1f);
 		RenderHelper.enableStandardItemLighting();
@@ -112,6 +127,7 @@ public final class Gfx {
 		GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
 		GlStateManager.disableTexture2D();
 		GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
+		GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
 		if (!depth) GlStateManager.disableDepth();
 	}
 

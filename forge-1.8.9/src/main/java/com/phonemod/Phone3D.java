@@ -39,11 +39,18 @@ public final class Phone3D {
 		float fx = (gw - PhoneUi.W * scale) / 2f, fy = (gh - PhoneUi.H * scale) / 2f; // flat position in the offscreen picture
 
 		VideoFeed.beforePhoneDraw(); // grab the camera picture from the game image before the offscreen target is bound
+		int prevFbo = GL11.glGetInteger(0x8CA6); // GL_FRAMEBUFFER_BINDING: may be a client's own HUD framebuffer (e.g. Lunar)
+		java.nio.IntBuffer vp = BufferUtils.createIntBuffer(16);
+		GL11.glGetInteger(GL11.GL_VIEWPORT, vp);
 		rt.framebufferClear();
 		rt.bindFramebuffer(true);
 		GlStateManager.enableDepth();
+		// text and everything else must accumulate alpha too, or transparent pixels punch holes into the picture
+		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
 		PhoneUi.render(g, fx, fy, scale, false);
-		mc.getFramebuffer().bindFramebuffer(true);
+		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+		OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, prevFbo);
+		GlStateManager.viewport(vp.get(0), vp.get(1), vp.get(2), vp.get(3));
 
 		float bez = 6 * scale, w = PhoneUi.W * scale + 2 * bez, h = PhoneUi.H * scale + 2 * bez;
 		float x0 = fx - bez, y0 = fy - bez;

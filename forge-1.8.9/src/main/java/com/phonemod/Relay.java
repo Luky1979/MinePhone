@@ -98,12 +98,16 @@ public final class Relay {
 		SENDER.execute(() -> w.sendText(s));
 	}
 
+	/** Video frames waiting to be written, counted apart from voice/pose so steady voice traffic does not starve the video. */
+	private static final java.util.concurrent.atomic.AtomicInteger videoQueued = new java.util.concurrent.atomic.AtomicInteger();
+
 	public static void sendBinary(byte[] b) {
 		final WsClient w = ws;
 		if (w == null || state != S.ONLINE) return;
-		if (queued.get() >= (b[0] == 3 ? 1 : 25)) return;
-		queued.incrementAndGet();
-		SENDER.execute(() -> { try { w.sendBinary(b); } finally { queued.decrementAndGet(); } });
+		final java.util.concurrent.atomic.AtomicInteger q = b[0] == 3 ? videoQueued : queued;
+		if (q.get() >= (b[0] == 3 ? 2 : 25)) return; // line lags behind: drop this frame instead of piling up delay
+		q.incrementAndGet();
+		SENDER.execute(() -> { try { w.sendBinary(b); } finally { q.decrementAndGet(); } });
 	}
 
 	public static JsonObject msg(String type) {

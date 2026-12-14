@@ -10,6 +10,8 @@ import java.io.IOException;
 public class PhoneScreen extends GuiScreen {
 	private long openedAt;
 	private boolean down;
+	private int webDown = -1;
+	private long lastHover;
 
 	@Override public void initGui() {
 		openedAt = System.currentTimeMillis();
@@ -37,16 +39,19 @@ public class PhoneScreen extends GuiScreen {
 	}
 
 	@Override protected void mouseClicked(int x, int y, int b) throws IOException {
+		if (PhoneUi.inWeb(mx(), my())) { webDown = b; WebView.mouse(PhoneUi.webX(mx()), PhoneUi.webY(my()), b, true); return; }
 		PhoneUi.mouseDown = true;
 		down = true;
 		if (b == 0) PhoneUi.click(mx(), my());
 	}
 
 	@Override protected void mouseClickMove(int x, int y, int b, long since) {
+		if (webDown >= 0) { WebView.mouseMove(PhoneUi.webX(mx()), PhoneUi.webY(my())); return; }
 		if (down) PhoneUi.drag(mx(), my());
 	}
 
 	@Override protected void mouseReleased(int x, int y, int state) {
+		if (webDown >= 0) { WebView.mouse(PhoneUi.webX(mx()), PhoneUi.webY(my()), webDown, false); webDown = -1; return; }
 		PhoneUi.mouseDown = false;
 		down = false;
 		PhoneConfig.save();
@@ -55,10 +60,22 @@ public class PhoneScreen extends GuiScreen {
 	@Override public void handleMouseInput() throws IOException {
 		super.handleMouseInput();
 		int wheel = Mouse.getEventDWheel();
+		double mx = mx(), my = my();
+		if (wheel != 0 && PhoneUi.inWeb(mx, my)) { WebView.wheel(PhoneUi.webX(mx), PhoneUi.webY(my), Math.signum(wheel)); return; }
 		if (wheel != 0) PhoneUi.scroll(Math.signum(wheel));
+		if (wheel == 0 && Mouse.getEventButton() < 0 && webDown < 0 && PhoneUi.inWeb(mx, my)) { // hover: menus, video controls
+			long now = System.currentTimeMillis();
+			if (now - lastHover > 30) { lastHover = now; WebView.mouseMove(PhoneUi.webX(mx), PhoneUi.webY(my)); }
+		}
 	}
 
 	@Override protected void keyTyped(char c, int key) throws IOException {
+		boolean web = PhoneUi.page == PhoneUi.Page.WEB && WebView.ready() && !PhoneUi.editing;
+		if (web && key != Keyboard.KEY_ESCAPE) { // the page gets all keys; Esc still closes the phone
+			if (WebView.isPageKey(key)) { WebView.key(key, 0, 0, true); WebView.key(key, 0, 0, false); }
+			else PhoneUi.charTyped(c);
+			return;
+		}
 		if (key == Keyboard.KEY_BACK && PhoneUi.backspace()) return;
 		if ((key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) && PhoneUi.enter()) return;
 		if (key == Keyboard.KEY_ESCAPE) {

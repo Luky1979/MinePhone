@@ -40,7 +40,7 @@ public final class GuiGraphics {
 		GlStateManager.disableTexture2D();
 		GlStateManager.enableBlend();
 		GlStateManager.disableAlpha();
-		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, 1, 0);
+		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA); // alpha accumulates: no holes in offscreen targets
 		GlStateManager.shadeModel(GL11.GL_SMOOTH);
 		Tessellator t = Tessellator.getInstance();
 		WorldRenderer b = t.getWorldRenderer();
