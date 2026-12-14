@@ -15,7 +15,7 @@ import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 
 /** Forge 1.8.9 entry point (equivalent of the Fabric ClientModInitializer). Client-side only. */
-@Mod(modid = PhoneMod.MODID, name = "MinePhone", version = "1.0.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = PhoneMod.MODID, name = "MinePhone", version = "1.1.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public class PhoneMod {
 	public static final String MODID = "phone";
 	public static final Logger LOG = LogManager.getLogger("phone");
