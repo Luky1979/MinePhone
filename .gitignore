@@ -60,3 +60,5 @@ known_users.json
 numbers.json
 .claude/
 !gradle/wrapper/gradle-wrapper.jar
+!forge-1.8.9/gradle/wrapper/gradle-wrapper.jar
+forge-1.8.9/run-client.log

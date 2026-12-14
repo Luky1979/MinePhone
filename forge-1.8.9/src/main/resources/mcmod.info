@@ -1,0 +1,12 @@
+[{
+  "modid": "phone",
+  "name": "MinePhone",
+  "description": "An iPhone-style phone for Minecraft: calls, FaceTime, messages and contacts across servers. Client-side only.",
+  "version": "${version}",
+  "mcversion": "1.8.9",
+  "url": "https://github.com/diedummenideen/MinePhone",
+  "authorList": ["Raptrix"],
+  "credits": "Forge 1.8.9 port",
+  "logoFile": "",
+  "dependencies": []
+}]

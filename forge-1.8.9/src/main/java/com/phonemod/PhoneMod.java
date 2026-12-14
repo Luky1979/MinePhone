@@ -1,0 +1,49 @@
+package com.phonemod;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.settings.KeyBinding;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.client.registry.ClientRegistry;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.gameevent.TickEvent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+import org.lwjgl.input.Keyboard;
+
+/** Forge 1.8.9 entry point (equivalent of the Fabric ClientModInitializer). Client-side only. */
+@Mod(modid = PhoneMod.MODID, name = "MinePhone", version = "1.0.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+public class PhoneMod {
+	public static final String MODID = "phone";
+	public static final Logger LOG = LogManager.getLogger("phone");
+
+	public static final KeyBinding OPEN = key("open", Keyboard.KEY_P);
+	public static final KeyBinding ANSWER = key("answer", Keyboard.KEY_K);
+	public static final KeyBinding DECLINE = key("decline", Keyboard.KEY_J);
+	public static final KeyBinding DOCK = key("dock", Keyboard.KEY_O);
+	public static final KeyBinding MUTE = key("mute", Keyboard.KEY_M);
+
+	private static KeyBinding key(String id, int code) {
+		return new KeyBinding("key.phone." + id, code, "key.categories.phone");
+	}
+
+	@Mod.EventHandler
+	public void init(FMLInitializationEvent e) {
+		for (KeyBinding k : new KeyBinding[] {OPEN, ANSWER, DECLINE, DOCK, MUTE}) ClientRegistry.registerKeyBinding(k);
+		MinecraftForge.EVENT_BUS.register(this);
+		LOG.info("MinePhone loaded");
+	}
+
+	@SubscribeEvent
+	public void onTick(TickEvent.ClientTickEvent e) {
+		if (e.phase != TickEvent.Phase.END) return;
+		Minecraft mc = Minecraft.getMinecraft();
+		while (OPEN.isPressed()) if (mc.currentScreen == null && mc.theWorld != null) mc.displayGuiScreen(new PhoneScreen());
+		// ANSWER / DECLINE / DOCK / MUTE are wired up together with CallManager in a later phase.
+		while (ANSWER.isPressed()) { }
+		while (DECLINE.isPressed()) { }
+		while (DOCK.isPressed()) { }
+		while (MUTE.isPressed()) { }
+	}
+}
