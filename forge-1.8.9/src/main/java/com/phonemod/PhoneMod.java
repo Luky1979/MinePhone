@@ -8,6 +8,7 @@ import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.gameevent.TickEvent;
+import net.minecraftforge.fml.common.network.FMLNetworkEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Keyboard;
@@ -35,10 +36,17 @@ public class PhoneMod {
 		LOG.info("MinePhone loaded");
 	}
 
+	/** The relay stays connected across server switches, so calls work "across servers". Fires on the network thread. */
+	@SubscribeEvent
+	public void onJoin(FMLNetworkEvent.ClientConnectedToServerEvent e) {
+		if (PhoneConfig.I.autoConnect) Relay.start();
+	}
+
 	@SubscribeEvent
 	public void onTick(TickEvent.ClientTickEvent e) {
 		if (e.phase != TickEvent.Phase.END) return;
 		Minecraft mc = Minecraft.getMinecraft();
+		CallManager.tick();
 		while (OPEN.isPressed()) if (mc.currentScreen == null && mc.theWorld != null) mc.displayGuiScreen(new PhoneScreen());
 		// ANSWER / DECLINE / DOCK / MUTE are wired up together with CallManager in a later phase.
 		while (ANSWER.isPressed()) { }
