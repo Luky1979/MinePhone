@@ -2,6 +2,7 @@ package com.phonemod;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.fml.common.Mod;
@@ -33,6 +34,7 @@ public class PhoneMod {
 	public void init(FMLInitializationEvent e) {
 		for (KeyBinding k : new KeyBinding[] {OPEN, ANSWER, DECLINE, DOCK, MUTE}) ClientRegistry.registerKeyBinding(k);
 		MinecraftForge.EVENT_BUS.register(this);
+		ProfilePics.loadOwn();
 		LOG.info("MinePhone loaded");
 	}
 
@@ -48,10 +50,16 @@ public class PhoneMod {
 		Minecraft mc = Minecraft.getMinecraft();
 		CallManager.tick();
 		while (OPEN.isPressed()) if (mc.currentScreen == null && mc.theWorld != null) mc.displayGuiScreen(new PhoneScreen());
-		// ANSWER / DECLINE / DOCK / MUTE are wired up together with CallManager in a later phase.
-		while (ANSWER.isPressed()) { }
-		while (DECLINE.isPressed()) { }
-		while (DOCK.isPressed()) { }
-		while (MUTE.isPressed()) { }
+		while (ANSWER.isPressed()) CallManager.accept();
+		while (DECLINE.isPressed()) CallManager.hangup();
+		while (MUTE.isPressed()) if (CallManager.phase == CallManager.Phase.ACTIVE) CallManager.muted = !CallManager.muted;
+		while (DOCK.isPressed()) if (mc.currentScreen == null) { PhoneConfig.I.docked = !PhoneConfig.I.docked; PhoneConfig.save(); }
+	}
+
+	/** Incoming-call banner and the docked phone / call overlay. */
+	@SubscribeEvent
+	public void onHud(RenderGameOverlayEvent.Post e) {
+		if (e.type != RenderGameOverlayEvent.ElementType.ALL) return;
+		PhoneUi.renderHud(new GuiGraphics());
 	}
 }

@@ -1,73 +1,77 @@
 package com.phonemod;
 
-import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.input.Mouse;
 
 import java.io.IOException;
-import java.util.List;
 
-/** Placeholder phone screen for phase 2: shows the relay connection and who is online. PhoneUi is ported in phase 3. */
+/** Interactive phone window; the world keeps running behind it. */
 public class PhoneScreen extends GuiScreen {
-	static final int W = 140, H = 240;
-	private int ticks;
+	private long openedAt;
+	private boolean down;
 
 	@Override public void initGui() {
-		buttonList.clear();
-		int x = (width - W) / 2, y = (height - H) / 2;
-		buttonList.add(new GuiButton(0, x + 10, y + H - 28, W - 20, 20, ""));
-		if (Relay.state == Relay.S.OFF && PhoneConfig.I.autoConnect) Relay.start();
+		openedAt = System.currentTimeMillis();
+		Keyboard.enableRepeatEvents(true);
 	}
 
-	@Override public void updateScreen() {
-		buttonList.get(0).displayString = Relay.state == Relay.S.OFF ? "Connect" : "Reconnect";
-		if (++ticks % 100 == 0) Relay.refreshUsers();
-	}
-
-	@Override protected void actionPerformed(GuiButton b) {
-		if (b.id == 0) Relay.restart();
-	}
-
-	@Override public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-		drawDefaultBackground();
-		int x = (width - W) / 2, y = (height - H) / 2, cx = x + W / 2;
-		drawRect(x - 4, y - 4, x + W + 4, y + H + 4, 0xFF1C1C1E); // frame
-		drawRect(x, y, x + W, y + H, 0xFF000000);                 // display
-		drawRect(cx - 20, y + 4, cx + 20, y + 12, 0xFF1C1C1E);    // notch
-
-		int ty = y + 22;
-		drawCenteredString(fontRendererObj, "MinePhone", cx, ty, 0xFFFFFF);
-		ty += 14;
-		String st; int col;
-		switch (Relay.state) {
-			case ONLINE: st = "Online"; col = 0x30D158; break;
-			case CONNECTING: st = "Connecting..."; col = 0xFFD60A; break;
-			default: st = "Offline"; col = 0xFF453A;
-		}
-		drawCenteredString(fontRendererObj, st, cx, ty, col);
-		ty += 12;
-		if (!Relay.myNumber.isEmpty()) { drawCenteredString(fontRendererObj, "My number: " + Relay.myNumber, cx, ty, 0xFFFFFF); ty += 12; }
-		if (!Relay.lastError.isEmpty()) {
-			for (String l : fontRendererObj.listFormattedStringToWidth(Relay.lastError, W - 12)) { drawCenteredString(fontRendererObj, l, cx, ty, 0xFF453A); ty += 10; }
-		}
-		ty += 6;
-		List<Relay.User> us = Relay.users;
-		drawString(fontRendererObj, "Online (" + us.size() + ")", x + 8, ty, 0x8E8E93);
-		ty += 12;
-		for (Relay.User u : us) {
-			if (ty > y + H - 44) { drawString(fontRendererObj, "...", x + 8, ty, 0x8E8E93); break; }
-			drawString(fontRendererObj, u.name(), x + 8, ty, 0xFFFFFF);
-			String n = u.number();
-			drawString(fontRendererObj, n, x + W - 8 - fontRendererObj.getStringWidth(n), ty, 0x8E8E93);
-			ty += 11;
-		}
-		super.drawScreen(mouseX, mouseY, partialTicks);
-	}
-
-	@Override protected void keyTyped(char c, int key) throws IOException {
-		if (key == PhoneMod.OPEN.getKeyCode() || key == Keyboard.KEY_ESCAPE) { mc.displayGuiScreen(null); return; }
-		super.keyTyped(c, key);
+	@Override public void onGuiClosed() {
+		Keyboard.enableRepeatEvents(false);
+		PhoneUi.mouseDown = false;
+		PhoneConfig.save();
 	}
 
 	@Override public boolean doesGuiPauseGame() { return false; }
+
+	/** Mouse position in GUI units with sub-pixel precision (GuiScreen only passes whole GUI pixels). */
+	private double mx() { return Mouse.getX() * width / (double) mc.displayWidth; }
+	private double my() { return height - Mouse.getY() * height / (double) mc.displayHeight - 1; }
+
+	@Override public void drawScreen(int mouseX, int mouseY, float partialTicks) {
+		float s = Math.min(2f, (height - 16) / (float) PhoneUi.H);
+		float rise = (1 - PhoneUi.ease((System.currentTimeMillis() - openedAt) / 320f)) * height * 0.5f; // phone slides up
+		PhoneUi.mouseX = mx(); PhoneUi.mouseY = my();
+		GuiGraphics g = new GuiGraphics();
+		PhoneUi.render(g, (width - PhoneUi.W * s) / 2, (height - PhoneUi.H * s) / 2 + rise, s, true);
+	}
+
+	@Override protected void mouseClicked(int x, int y, int b) throws IOException {
+		PhoneUi.mouseDown = true;
+		down = true;
+		if (b == 0) PhoneUi.click(mx(), my());
+	}
+
+	@Override protected void mouseClickMove(int x, int y, int b, long since) {
+		if (down) PhoneUi.drag(mx(), my());
+	}
+
+	@Override protected void mouseReleased(int x, int y, int state) {
+		PhoneUi.mouseDown = false;
+		down = false;
+		PhoneConfig.save();
+	}
+
+	@Override public void handleMouseInput() throws IOException {
+		super.handleMouseInput();
+		int wheel = Mouse.getEventDWheel();
+		if (wheel != 0) PhoneUi.scroll(Math.signum(wheel));
+	}
+
+	@Override protected void keyTyped(char c, int key) throws IOException {
+		if (key == Keyboard.KEY_BACK && PhoneUi.backspace()) return;
+		if ((key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) && PhoneUi.enter()) return;
+		if (key == Keyboard.KEY_ESCAPE) {
+			if (PhoneUi.editing) { PhoneUi.editing = false; return; }
+			mc.displayGuiScreen(null);
+			return;
+		}
+		boolean typing = PhoneUi.editing || (PhoneUi.page == PhoneUi.Page.PHONE && PhoneUi.keypad);
+		if (!typing && key == PhoneMod.OPEN.getKeyCode()) { mc.displayGuiScreen(null); return; }
+		if (!typing && key == PhoneMod.DOCK.getKeyCode()) { PhoneConfig.I.docked = true; PhoneConfig.save(); mc.displayGuiScreen(null); return; }
+		if (!typing && key == PhoneMod.MUTE.getKeyCode()) { if (CallManager.phase == CallManager.Phase.ACTIVE) CallManager.muted = !CallManager.muted; return; }
+		if (!typing && key == PhoneMod.ANSWER.getKeyCode()) { CallManager.accept(); return; }
+		if (!typing && key == PhoneMod.DECLINE.getKeyCode()) { CallManager.hangup(); return; }
+		PhoneUi.charTyped(c);
+	}
 }
