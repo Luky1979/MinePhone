@@ -30,7 +30,7 @@ final class VideoFeed {
 	/** Decoder thread for incoming frames. */
 	private static final ExecutorService DEC = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "phone-video-dec"); t.setDaemon(true); return t; });
 	private static volatile Tex local, remote;
-	private static volatile long remoteAt, lastGrab;
+	private static volatile long remoteAt, lastGrab, lastWorld;
 	private static volatile int lw, lh, rw, rh;
 	private static volatile boolean busy, active, decoding;
 
@@ -47,21 +47,50 @@ final class VideoFeed {
 		if (!active && local != null) reset();
 	}
 
-	/** Called before the HUD and before the phone is drawn, so the picture has neither of them. Render thread. */
+	private static int outW() { return Math.round(OUT_H * (float) PhoneUi.W / PhoneUi.H) & ~1; }
+
+	private static boolean due() {
+		if (!active || busy) return false;
+		return System.currentTimeMillis() - lastGrab >= INTERVAL_MS;
+	}
+
+	/** End of world rendering (before hand and HUD), whatever framebuffer the client uses: the normal camera picture. */
+	static void onWorldLast() {
+		if (Selfie.active || CallManager.flip || !due()) return;
+		int[] px;
+		try { px = Camera.copyWorld(outW(), OUT_H); } catch (RuntimeException e) { px = null; }
+		if (px == null) return; // no blit: the HUD-time capture below takes over
+		lastWorld = lastGrab = System.currentTimeMillis();
+		deliver(px, outW(), OUT_H);
+	}
+
+	/** End of the frame: the selfie camera renders the world once more from the front. */
+	static void onFrameEnd(float partialTicks) {
+		if (!CallManager.flip || !due()) return;
+		lastGrab = System.currentTimeMillis();
+		int[] px = Selfie.capture(outW(), OUT_H, partialTicks);
+		if (px == null) { CallManager.flip = false; CallManager.toast("Selfie camera not available"); return; }
+		deliver(px, outW(), OUT_H);
+	}
+
+	/** Fallback when the world copy is not possible: before the HUD and before the phone is drawn. Render thread. */
 	static void beforePhoneDraw() {
-		if (!active || busy) return;
 		long now = System.currentTimeMillis();
-		if (now - lastGrab < INTERVAL_MS) return;
+		if (CallManager.flip || !due() || now - lastWorld < 500) return;
 		lastGrab = now;
-		final int oh = OUT_H, ow = Math.round(oh * (float) PhoneUi.W / PhoneUi.H) & ~1;
+		final int oh = OUT_H, ow = outW();
 		int[] px;
 		try {
-			px = Camera.grab(ow, oh, CallManager.flip);
+			px = Camera.grab(ow, oh, false);
 			if (px == null) px = Camera.grabSlow(ow, oh);
 		} catch (RuntimeException e) {
 			PhoneMod.LOG.warn("camera failed: {}", e.toString());
 			return;
 		}
+		deliver(px, ow, oh);
+	}
+
+	private static void deliver(int[] px, final int ow, final int oh) {
 		local = Gfx.update(local, "video/local", ow, oh, px);
 		lw = ow; lh = oh;
 		busy = true;

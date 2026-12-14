@@ -31,32 +31,47 @@ public final class Phone3D {
 	public static void draw(GuiGraphics g, float cx, float cy, float scale, float yaw, float pitch, float roll, float alpha) {
 		if (!OpenGlHelper.isFramebufferEnabled()) { drawDirect(g, cx, cy, scale, yaw, pitch, roll); return; }
 		Minecraft mc = Minecraft.getMinecraft();
-		int pw = mc.displayWidth, ph = mc.displayHeight;
+		// The phone is drawn into a target of its own, with its own projection: independent of the window, the GUI scale
+		// and of mods that change the HUD projection (Patcher and the like), which shifted and zoomed the old full-screen copy.
+		final int[] in = PhoneUi.insets();
+		final int bezU = in[0], bezV = in[1], uw = PhoneUi.W + 2 * bezU, uh = PhoneUi.H + 2 * bezV;
+		float k = Math.max(1f, Math.min(4f, scale * new net.minecraft.client.gui.ScaledResolution(mc).getScaleFactor())); // screen pixels per phone unit
+		int pw = (int) Math.ceil(uw * k), ph = (int) Math.ceil(uh * k);
 		if (rt == null) { rt = new Framebuffer(pw, ph, true); rt.setFramebufferFilter(GL11.GL_LINEAR); rt.setFramebufferColor(0f, 0f, 0f, 0f); }
 		else if (rt.framebufferWidth != pw || rt.framebufferHeight != ph) rt.createBindFramebuffer(pw, ph);
 
-		int gw = g.guiWidth(), gh = g.guiHeight();
-		float fx = (gw - PhoneUi.W * scale) / 2f, fy = (gh - PhoneUi.H * scale) / 2f; // flat position in the offscreen picture
-
-		VideoFeed.beforePhoneDraw(); // grab the camera picture from the game image before the offscreen target is bound
 		int prevFbo = GL11.glGetInteger(0x8CA6); // GL_FRAMEBUFFER_BINDING: may be a client's own HUD framebuffer (e.g. Lunar)
 		java.nio.IntBuffer vp = BufferUtils.createIntBuffer(16);
 		GL11.glGetInteger(GL11.GL_VIEWPORT, vp);
+		boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+		GL11.glDisable(GL11.GL_SCISSOR_TEST);
 		rt.framebufferClear();
 		rt.bindFramebuffer(true);
+		GlStateManager.matrixMode(GL11.GL_PROJECTION);
+		GlStateManager.pushMatrix();
+		GlStateManager.loadIdentity();
+		GlStateManager.ortho(0, uw, uh, 0, 1000, 3000);
+		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+		GlStateManager.pushMatrix();
+		GlStateManager.loadIdentity();
+		GlStateManager.translate(0, 0, -2000);
 		GlStateManager.enableDepth();
 		// text and everything else must accumulate alpha too, or transparent pixels punch holes into the picture
 		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE_MINUS_SRC_ALPHA);
-		PhoneUi.render(g, fx, fy, scale, false);
+		PhoneUi.render(new GuiGraphics(uw, uh, pw / (float) uw, ph), bezU, bezV, 1f, false);
+		GL11.glDisable(GL11.GL_SCISSOR_TEST);
 		GlStateManager.tryBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+		GlStateManager.matrixMode(GL11.GL_PROJECTION);
+		GlStateManager.popMatrix();
+		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+		GlStateManager.popMatrix();
 		OpenGlHelper.glBindFramebuffer(OpenGlHelper.GL_FRAMEBUFFER, prevFbo);
 		GlStateManager.viewport(vp.get(0), vp.get(1), vp.get(2), vp.get(3));
+		if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
 
-		float bez = 6 * scale, w = PhoneUi.W * scale + 2 * bez, h = PhoneUi.H * scale + 2 * bez;
-		float x0 = fx - bez, y0 = fy - bez;
-		float su = rt.framebufferWidth / (float) rt.framebufferTextureWidth / gw, sv = rt.framebufferHeight / (float) rt.framebufferTextureHeight / gh;
-		float u0 = x0 * su, u1 = (x0 + w) * su;
-		float v0 = (gh - y0) * sv, v1 = (gh - y0 - h) * sv; // texture rows count from the bottom
+		float w = uw * scale, h = uh * scale;
+		float u0 = 0, u1 = pw / (float) rt.framebufferTextureWidth;
+		float v0 = ph / (float) rt.framebufferTextureHeight, v1 = 0; // texture rows count from the bottom
 
 		boolean depth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
 		GlStateManager.disableDepth();

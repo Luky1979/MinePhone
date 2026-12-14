@@ -5,103 +5,161 @@ import net.minecraft.client.entity.AbstractClientPlayer;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.model.ModelBase;
 import net.minecraft.client.model.ModelPlayer;
+import net.minecraft.client.renderer.EntityRenderer;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.OpenGlHelper;
-import net.minecraft.client.renderer.RenderHelper;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
-import net.minecraft.client.renderer.entity.RenderManager;
+import net.minecraft.client.renderer.entity.Render;
 import net.minecraft.client.renderer.entity.RenderPlayer;
+import net.minecraft.client.renderer.entity.RendererLivingEntity;
 import net.minecraft.client.renderer.entity.layers.LayerRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
+import net.minecraft.client.shader.Framebuffer;
 import net.minecraft.entity.Entity;
+import net.minecraftforge.fml.relauncher.ReflectionHelper;
+import org.lwjgl.BufferUtils;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+
+import java.lang.reflect.Field;
+import java.nio.IntBuffer;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
- * Selfie camera: the own player, seen from the front at arm's length, holding the phone out towards the camera with the
- * right arm, so the whole skin is visible. Drawn into the FaceTime camera target, in front of the game picture.
+ * Real selfie camera: the world is rendered a second time, small, from a camera in front of the own player looking back
+ * at them (like the front F5 view, but at arm's length). The player holds the phone out towards the camera with the left
+ * arm, so the whole skin and the world behind it are in the picture. Done after the frame is finished (render tick end),
+ * into a target of its own, so the normal picture is not touched.
  */
 final class Selfie {
-	private static RenderPlayer wide, slim;
+	/** Camera distance from the head in blocks: far enough for most of the body, close enough to look like arm's length. */
+	private static final float DISTANCE = 1.9f;
+	private static Framebuffer target;
+	private static IntBuffer pixels;
+	private static Field mainModel, layers, camDist, camDistTemp;
+	private static final Set<RendererLivingEntity<?>> WITH_LAYER = Collections.newSetFromMap(new WeakHashMap<RendererLivingEntity<?>, Boolean>());
+	private static final ModelPlayer[] MODELS = new ModelPlayer[2];
+	/** True during the selfie pass: poses the arm and shows the phone in the hand. */
+	static volatile boolean active;
+	private static boolean broken;
 
 	private Selfie() {}
 
-	/** Player model whose right arm points forward (towards the camera) instead of swinging. */
+	/** Player model with the left arm held out towards the camera; the rest moves like the normal model. */
 	private static final class SelfieModel extends ModelPlayer {
 		SelfieModel(boolean slimArms) { super(0f, slimArms); }
 
 		@Override public void setRotationAngles(float limbSwing, float limbAmount, float age, float headYaw, float headPitch, float scale, Entity e) {
-			super.setRotationAngles(0f, 0f, age, headYaw, headPitch, scale, e); // stand still: no walking swing in the selfie
-			bipedRightArm.rotateAngleX = -1.45f + (float) Math.sin(age * 0.05f) * 0.03f;
-			bipedRightArm.rotateAngleY = -0.28f;
-			bipedRightArm.rotateAngleZ = 0f;
-			ModelBase.copyModelAngles(bipedRightArm, bipedRightArmwear);
+			super.setRotationAngles(limbSwing, limbAmount, age, headYaw, headPitch, scale, e);
+			bipedLeftArm.rotateAngleX = -1.5f + headPitch / (180f / (float) Math.PI) + (float) Math.sin(age * 0.05f) * 0.02f; // towards the camera
+			bipedLeftArm.rotateAngleY = 0.35f + headYaw / (180f / (float) Math.PI);
+			bipedLeftArm.rotateAngleZ = 0f;
+			ModelBase.copyModelAngles(bipedLeftArm, bipedLeftArmwear);
 		}
 	}
 
-	/** Small phone in the right hand, in the case color. */
+	/** Phone in the left hand, back side towards the camera, in the case color. */
 	private static final class PhoneLayer implements LayerRenderer<AbstractClientPlayer> {
-		private final RenderPlayer r;
-		PhoneLayer(RenderPlayer r) { this.r = r; }
+		private final RendererLivingEntity<?> r;
+		PhoneLayer(RendererLivingEntity<?> r) { this.r = r; }
 
 		@Override public void doRenderLayer(AbstractClientPlayer p, float a, float b, float c, float d, float e, float f, float scale) {
+			if (!active || !(r.getMainModel() instanceof SelfieModel) || p != Minecraft.getMinecraft().thePlayer) return;
 			GlStateManager.pushMatrix();
-			r.getMainModel().postRenderArm(0.0625f);
-			GlStateManager.translate(-0.0625f, 0.6f, -0.06f); // into the palm, phone faces the player
+			((ModelPlayer) r.getMainModel()).bipedLeftArm.postRender(0.0625f);
+			GlStateManager.translate(0.06f, 0.68f, 0f); // in the palm
 			int col = PhoneUi.CASES[Math.floorMod(PhoneConfig.I.caseColor, PhoneUi.CASES.length)];
-			box(-0.11f, -0.02f, -0.2f, 0.11f, 0.02f, 0.2f, col);
+			box(-0.13f, -0.025f, -0.24f, 0.13f, 0.025f, 0.24f, col);
 			GlStateManager.popMatrix();
 		}
 
 		@Override public boolean shouldCombineTextures() { return false; }
 	}
 
-	private static RenderPlayer renderer(boolean slimArms) {
-		RenderManager rm = Minecraft.getMinecraft().getRenderManager();
-		if (slimArms) { if (slim == null) slim = make(rm, true); return slim; }
-		if (wide == null) wide = make(rm, false);
-		return wide;
-	}
+	/** Selfie frame of ow x oh pixels (ARGB, top row first), or null if the selfie pass is not possible here. Render thread. */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	static int[] capture(int ow, int oh, float partialTicks) {
+		Minecraft mc = Minecraft.getMinecraft();
+		EntityPlayerSP p = mc.thePlayer;
+		if (broken || p == null || mc.theWorld == null || !OpenGlHelper.isFramebufferEnabled()) return null;
+		try {
+			if (mainModel == null) {
+				mainModel = ReflectionHelper.findField(RendererLivingEntity.class, "mainModel", "field_77045_g");
+				layers = ReflectionHelper.findField(RendererLivingEntity.class, "layerRenderers", "field_177097_h");
+				camDist = ReflectionHelper.findField(EntityRenderer.class, "thirdPersonDistance", "field_78490_B");
+				camDistTemp = ReflectionHelper.findField(EntityRenderer.class, "thirdPersonDistanceTemp", "field_78491_C");
+			}
+		} catch (Throwable e) {
+			PhoneMod.LOG.warn("Selfie camera unavailable: {}", e.toString());
+			broken = true;
+			return null;
+		}
+		if (target == null) target = new Framebuffer(ow, oh, true);
+		else if (target.framebufferWidth != ow || target.framebufferHeight != oh) target.createBindFramebuffer(ow, oh);
+		if (pixels == null || pixels.capacity() < ow * oh) pixels = BufferUtils.createIntBuffer(ow * oh);
 
-	private static RenderPlayer make(RenderManager rm, boolean slimArms) {
-		RenderPlayer r = new RenderPlayer(rm, slimArms) {
-			{ mainModel = new SelfieModel(slimArms); }
-			@Override public ModelPlayer getMainModel() { return (ModelPlayer) mainModel; }
-		};
-		r.addLayer(new PhoneLayer(r));
-		return r;
-	}
-
-	/** Draws the own player into an ow x oh target with a GUI-style projection (y down). */
-	static void draw(int ow, int oh) {
-		EntityPlayerSP p = Minecraft.getMinecraft().thePlayer;
-		if (p == null) return;
-		Avatar a = Avatar.of(p.getUniqueID(), p.getName());
-		if (a == null) return;
-		a.pose(CallManager.relYaw(p) * 0.3f, Math.max(-20f, Math.min(10f, p.rotationPitch * 0.3f)), false, Avatar.itemsOf(p));
-		a.setSkin(p.getLocationSkin());
-		RenderPlayer r = renderer("slim".equals(p.getSkinType()));
-
-		float sc = oh * 0.42f; // pixels per block: the whole body (1.8 blocks) fits with some room
-		GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
-		GlStateManager.enableDepth();
-		GlStateManager.enableColorMaterial();
+		Render<?> render = mc.getRenderManager().getEntityRenderObject(p);
+		RendererLivingEntity<?> rl = render instanceof RendererLivingEntity ? (RendererLivingEntity<?>) render : null;
+		EntityRenderer er = mc.entityRenderer;
+		int view = mc.gameSettings.thirdPersonView, dw = mc.displayWidth, dh = mc.displayHeight;
+		Object oldModel = null;
+		float d0 = 0, d1 = 0;
+		boolean ok = false;
+		GlStateManager.matrixMode(GL11.GL_PROJECTION);
 		GlStateManager.pushMatrix();
-		GlStateManager.translate(ow / 2f, oh * 0.95f, 100f);
-		GlStateManager.scale(-sc, sc, sc);
-		GlStateManager.rotate(180f, 0f, 0f, 1f);
-		RenderHelper.enableStandardItemLighting();
-		RenderManager rm = Minecraft.getMinecraft().getRenderManager();
-		rm.setPlayerViewY(180f);
-		r.doRender(a, 0, 0, 0, 0, 1f);
-		GlStateManager.popMatrix();
-		RenderHelper.disableStandardItemLighting();
-		GlStateManager.disableRescaleNormal();
-		GlStateManager.setActiveTexture(OpenGlHelper.lightmapTexUnit);
-		GlStateManager.disableTexture2D();
-		GlStateManager.setActiveTexture(OpenGlHelper.defaultTexUnit);
-		GlStateManager.enableTexture2D();
-		GlStateManager.disableDepth();
+		GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+		GlStateManager.pushMatrix();
+		try {
+			d0 = camDist.getFloat(er); d1 = camDistTemp.getFloat(er);
+			if (rl != null) {
+				if (WITH_LAYER.add(rl)) ((List) layers.get(rl)).add(new PhoneLayer(rl));
+				oldModel = mainModel.get(rl);
+				int slim = "slim".equals(p.getSkinType()) ? 1 : 0;
+				if (MODELS[slim] == null) MODELS[slim] = new SelfieModel(slim == 1);
+				mainModel.set(rl, MODELS[slim]);
+			}
+			camDist.setFloat(er, DISTANCE); camDistTemp.setFloat(er, DISTANCE);
+			mc.gameSettings.thirdPersonView = 2; // front view: camera in front of the player, looking back
+			mc.displayWidth = ow; mc.displayHeight = oh; // the world pass draws at this size and aspect
+			active = true;
+			target.bindFramebuffer(true);
+			er.renderWorld(partialTicks, System.nanoTime());
+			target.bindFramebuffer(true);
+			GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
+			pixels.clear();
+			GL11.glReadPixels(0, 0, ow, oh, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+			ok = true;
+		} catch (Throwable e) {
+			PhoneMod.LOG.warn("Selfie pass failed, using the simple selfie: {}", e.toString());
+			broken = true;
+		} finally {
+			active = false;
+			mc.displayWidth = dw; mc.displayHeight = dh;
+			mc.gameSettings.thirdPersonView = view;
+			try { camDist.setFloat(er, d0); camDistTemp.setFloat(er, d1); if (rl != null && oldModel != null) mainModel.set(rl, oldModel); } catch (Throwable ignored) { /* fields were readable above */ }
+			GlStateManager.matrixMode(GL11.GL_PROJECTION);
+			GlStateManager.popMatrix();
+			GlStateManager.matrixMode(GL11.GL_MODELVIEW);
+			GlStateManager.popMatrix();
+			mc.getFramebuffer().bindFramebuffer(true);
+			GlStateManager.viewport(0, 0, dw, dh);
+			GlStateManager.disableFog();
+			GlStateManager.disableLighting();
+			GlStateManager.enableTexture2D();
+			GlStateManager.color(1f, 1f, 1f, 1f);
+		}
+		if (!ok) return null;
+		int[] out = new int[ow * oh];
+		for (int y = 0; y < oh; y++) { // GL rows start at the bottom
+			pixels.position((oh - 1 - y) * ow);
+			pixels.get(out, y * ow, ow);
+			for (int x = y * ow; x < y * ow + ow; x++) out[x] |= 0xFF000000;
+		}
+		return out;
 	}
 
 	/** Untextured box with simple per-face shading. */
@@ -115,7 +173,7 @@ final class Selfie {
 		float[][] faces = {
 				{x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0, 0.8f}, {x0, y0, z1, x0, y1, z1, x1, y1, z1, x1, y0, z1, 0.8f},
 				{x0, y0, z0, x0, y1, z0, x0, y1, z1, x0, y0, z1, 0.6f}, {x1, y0, z0, x1, y0, z1, x1, y1, z1, x1, y1, z0, 0.6f},
-				{x0, y0, z0, x0, y0, z1, x1, y0, z1, x1, y0, z0, 1.0f}, {x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 0.15f}};
+				{x0, y0, z0, x0, y0, z1, x1, y0, z1, x1, y0, z0, 0.15f}, {x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, 1.0f}};
 		for (float[] f : faces) {
 			float k = f[12];
 			for (int i = 0; i < 12; i += 3) w.pos(f[i], f[i + 1], f[i + 2]).color((int) (r * k), (int) (g * k), (int) (b * k), 255).endVertex();

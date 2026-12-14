@@ -96,10 +96,11 @@ public final class WebView {
 	/** True while a browser can be used: one is installed (the page then shows "Loading" until it is up). */
 	public static boolean installed() { return findBrowser() != null; }
 	public static boolean ready() { return state == St.READY && ws != null; }
-	static String status() { return state == St.FAILED ? "Browser failed: " + error : "Starting " + (exe != null ? exe.getName() : "browser") + "…"; }
+	static String status() { return signingIn ? "Sign in in the browser window, then close it" : state == St.FAILED ? "Browser failed: " + error : "Starting " + (exe != null ? exe.getName() : "browser") + "…"; }
 
 	/** Called every frame while the web page is shown. Starts the browser the first time, then keeps size and URL in step. */
 	public static void open(String url, int w, int h) {
+		if (signingIn) return;
 		int nw = w * PPU, nh = h * PPU;
 		if (state == St.OFF) {
 			if (!allowed(url)) return;
@@ -219,6 +220,52 @@ public final class WebView {
 			URI u = new URI(url);
 			return ("https".equals(u.getScheme()) || "http".equals(u.getScheme())) && u.getHost() != null;
 		} catch (Exception e) { return false; }
+	}
+
+	private static volatile boolean signingIn;
+
+	/**
+	 * Google and some other sites refuse logins in a remote-controlled browser. So for signing in, the hidden browser is
+	 * stopped and the same profile is opened as a normal, visible window, without the DevTools connection. When the user
+	 * closes that window, the hidden browser starts again with the new cookies, so the phone is signed in too.
+	 */
+	public static void signIn(final String url) {
+		final File b = findBrowser();
+		if (signingIn || b == null) return;
+		signingIn = true;
+		Thread t = new Thread(() -> {
+			try {
+				stop();
+				Path profile = PhoneConfig.DIR.resolve("phone").resolve("browser-profile");
+				Files.createDirectories(profile);
+				Process p = new ProcessBuilder(b.getAbsolutePath(), "--user-data-dir=" + profile.toAbsolutePath(), "--no-first-run",
+						"--no-default-browser-check", "--window-size=480,860", "--app=" + (allowed(url) ? url : "https://accounts.google.com/"))
+						.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.to(profile.resolve("login.log").toFile())).start();
+				p.waitFor();
+			} catch (Exception e) {
+				PhoneMod.LOG.warn("Phone browser login window failed: {}", e.toString());
+			} finally {
+				wantUrl = url;
+				signingIn = false;
+			}
+		}, "phone-web-login");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	/** Ends the hidden browser and waits for it, so its profile is free. */
+	private static void stop() throws InterruptedException {
+		state = St.OFF;
+		casting = false;
+		WsClient w = ws;
+		ws = null;
+		if (w != null) w.close();
+		Process p = proc;
+		kill();
+		if (p != null) p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+		Thread.sleep(800); // child processes let go of the profile
+		Tex t = tex; tex = null;
+		if (t != null) Minecraft.getMinecraft().addScheduledTask(() -> Gfx.release(t));
 	}
 
 	// ================= browser process and DevTools connection =================

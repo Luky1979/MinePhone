@@ -16,7 +16,10 @@ import java.util.Deque;
  * its shape. One instance per frame; holds the GUI size and a scissor stack.
  */
 public final class GuiGraphics {
-	private final int guiW, guiH, scaleFactor;
+	private final int guiW, guiH;
+	/** Pixels per GUI unit and the height of the render target in pixels (for scissor rectangles). */
+	private final float scaleFactor;
+	private final int targetH;
 	private final Deque<int[]> scissors = new ArrayDeque<int[]>();
 
 	public GuiGraphics() {
@@ -25,6 +28,12 @@ public final class GuiGraphics {
 		guiW = sr.getScaledWidth();
 		guiH = sr.getScaledHeight();
 		scaleFactor = sr.getScaleFactor();
+		targetH = mc.displayHeight;
+	}
+
+	/** For drawing into an offscreen target of w x h units at pxPerUnit pixels per unit (its own projection, not the screen's). */
+	GuiGraphics(int w, int h, float pxPerUnit, int targetPixelsH) {
+		guiW = w; guiH = h; scaleFactor = pxPerUnit; targetH = targetPixelsH;
 	}
 
 	public int guiWidth() { return guiW; }
@@ -71,9 +80,8 @@ public final class GuiGraphics {
 	}
 
 	private void apply(int[] r) {
-		Minecraft mc = Minecraft.getMinecraft();
-		int x = r[0] * scaleFactor, w = Math.max(0, (r[2] - r[0]) * scaleFactor), h = Math.max(0, (r[3] - r[1]) * scaleFactor);
-		int y = mc.displayHeight - r[3] * scaleFactor; // OpenGL counts from the bottom
+		int x = Math.round(r[0] * scaleFactor), w = Math.max(0, Math.round((r[2] - r[0]) * scaleFactor)), h = Math.max(0, Math.round((r[3] - r[1]) * scaleFactor));
+		int y = targetH - Math.round(r[3] * scaleFactor); // OpenGL counts from the bottom
 		GL11.glEnable(GL11.GL_SCISSOR_TEST);
 		GL11.glScissor(x, y, w, h);
 	}

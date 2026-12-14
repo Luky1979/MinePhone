@@ -40,8 +40,11 @@ public final class PhoneUi {
 	}
 
 	static final int GREEN = 0xFF30D158, RED = 0xFFFF453A, BLUE = 0xFF0A84FF, GRAY = 0xFF8E8E93, ROW = 0xFF1C1C1E, WHITE = 0xFFFFFFFF;
-	static final int[] CASES = {0xFFD92B2B, 0xFF2D6BD6, 0xFF26262A, 0xFFE8E8E8, 0xFF2FA05A, 0xFFE87AA8, 0xFFD9A93A};
-	static final String[] CASE_NAMES = {"Red", "Blue", "Black", "White", "Green", "Pink", "Gold"};
+	static final int[] CASES = {0xFFD92B2B, 0xFF2D6BD6, 0xFF26262A, 0xFFE8E8E8, 0xFF2FA05A, 0xFFE87AA8, 0xFFD9A93A,
+			0xFF7E57C2, 0xFFF28C28, 0xFFB8BCC2, 0xFF1F2A44, 0xFF8FD5C0, 0xFF8A8580};
+	static final String[] MODELS = {"Island", "Notch", "Punch hole", "Classic"};
+	static final String[] FONTS = {"Minecraft", "Arial", "Verdana"};
+	static final String[] CASE_NAMES = {"Red", "Blue", "Black", "White", "Green", "Pink", "Gold", "Purple", "Orange", "Silver", "Midnight", "Mint", "Titanium"};
 	static final int[][] WALLS = {{0xFF3A2A6B, 0xFF0F0B24}, {0xFF1F6F8B, 0xFF0A1F2B}, {0xFF8B3A2A, 0xFF241008}, {0xFF2F6B3A, 0xFF0A2410}, {0xFF444A55, 0xFF0C0D10}};
 	static final String[] WALL_NAMES = {"Violet", "Ocean", "Ember", "Forest", "Slate"};
 	static final String HANDSET = "handset", CAMERA = "camera", PERSON = "person", GEAR = "gear", CLOCK = "clock", MIC = "mic", SPEAKER = "speaker", FLIP = "flip";
@@ -78,7 +81,69 @@ public final class PhoneUi {
 
 	private PhoneUi() {}
 
-	private static FontRenderer font() { return Minecraft.getMinecraft().fontRendererObj; }
+	private static FontRenderer font() {
+		int f = PhoneConfig.I.font;
+		return f > 0 && f < FONTS.length ? PhoneFont.of(FONTS[f]) : Minecraft.getMinecraft().fontRendererObj;
+	}
+
+	static int model() { return Math.floorMod(PhoneConfig.I.phoneModel, MODELS.length); }
+
+	/** Frame size outside the screen in phone units: {sides, top and bottom}. */
+	static int[] insets() { return model() == 3 ? new int[] {6, 26} : new int[] {6, 6}; }
+
+	private static int shade(int c, float k) {
+		return c & 0xFF000000 | (int) ((c >> 16 & 255) * k) << 16 | (int) ((c >> 8 & 255) * k) << 8 | (int) ((c & 255) * k);
+	}
+
+	/** Case and screen border of the chosen model. */
+	private static void frame(GuiGraphics g) {
+		int c = CASES[Math.floorMod(PhoneConfig.I.caseColor, CASES.length)];
+		switch (model()) {
+			case 3: // classic: thick bezels, square screen, speaker and home button
+				rr(g, -6, -26, W + 12, H + 52, 24, c);
+				rr(g, W / 2 - 16, -15, 32, 4, 2, shade(c, 0.6f));
+				rr(g, W / 2 - 30, -16, 6, 6, 3, 0xFF15171A);
+				rr(g, W / 2 - 10, H + 6, 20, 20, 10, shade(c, 0.75f));
+				rr(g, W / 2 - 8, H + 8, 16, 16, 8, c);
+				rr(g, W / 2 - 3, H + 13, 6, 6, 1, shade(c, 0.6f));
+				hit(W / 2 - 10, H + 6, 20, 20, f -> { if (!CallManager.inCall()) open(Page.HOME); });
+				g.fill(0, 0, W, H, 0xFF000000);
+				break;
+			case 2: // punch hole: thinner frame
+				rr(g, -4, -4, W + 8, H + 8, 17, c);
+				rr(g, 0, 0, W, H, 14, 0xFF000000);
+				break;
+			default:
+				rr(g, -5, -5, W + 10, H + 10, 18, c);
+				rr(g, 0, 0, W, H, 14, 0xFF000000);
+		}
+	}
+
+	/** Camera cutout in the screen, drawn above the content. */
+	private static void cutout(GuiGraphics g) {
+		switch (model()) {
+			case 0: rr(g, W / 2 - 18, 4, 36, 10, 5, 0xFF000000); break;
+			case 1: rr(g, W / 2 - 34, 0, 68, 13, 6, 0xFF000000); g.fill(W / 2 - 34, 0, W / 2 + 34, 6, 0xFF000000); break;
+			case 2: rr(g, W / 2 - 4, 5, 8, 8, 4, 0xFF000000); break;
+			default: break;
+		}
+	}
+
+	/** Paints the corners of a rectangle outside a rounded edge of radius r (rounds off pictures such as video). */
+	static void cornerMask(GuiGraphics g, int x, int y, int w, int h, int r, int c) {
+		int q = 4;
+		Gfx.push(g);
+		Gfx.scale(g, 1f / q, 1f / q);
+		int X = x * q, Y = y * q, WQ = w * q, HQ = h * q, R = r * q;
+		for (int i = 0; i < R; i++) {
+			double dy = R - i - 0.5;
+			int in = R - (int) Math.floor(Math.sqrt(Math.max(0, (double) R * R - dy * dy)));
+			if (in <= 0) continue;
+			g.fill(X, Y + i, X + in, Y + i + 1, c); g.fill(X + WQ - in, Y + i, X + WQ, Y + i + 1, c);
+			g.fill(X, Y + HQ - 1 - i, X + in, Y + HQ - i, c); g.fill(X + WQ - in, Y + HQ - 1 - i, X + WQ, Y + HQ - i, c);
+		}
+		Gfx.pop(g);
+	}
 
 	// ================= Einstieg =================
 
@@ -118,7 +183,6 @@ public final class PhoneUi {
 
 
 	public static void render(GuiGraphics g, float ox, float oy, float s, boolean interactive) {
-		VideoFeed.beforePhoneDraw();
 		PhoneUi.ox = ox; PhoneUi.oy = oy; PhoneUi.s = s; capture = interactive; cur = g;
 		mxL = interactive ? (mouseX - ox) / s : -1;
 		myL = interactive ? (mouseY - oy) / s : -1;
@@ -131,8 +195,7 @@ public final class PhoneUi {
 		Gfx.push(g);
 		Gfx.translate(g, ox, oy);
 		Gfx.scale(g, s, s);
-		rr(g, -5, -5, W + 10, H + 10, 18, CASES[Math.floorMod(PhoneConfig.I.caseColor, CASES.length)]);
-		rr(g, 0, 0, W, H, 14, 0xFF000000);
+		frame(g);
 		long now = System.currentTimeMillis();
 		float tr = ease((now - pageT0) / 280f);
 		Gfx.push(g);
@@ -492,7 +555,9 @@ public final class PhoneUi {
 			toggle(g, "Auto-connect", c.autoConnect, v -> c.autoConnect = v);
 			label(g, "Appearance");
 			value(g, "Browser logins", "Sign out of all", RED, () -> { WebView.clearCookies(); CallManager.toast("Signed out everywhere"); });
+			value(g, "Phone model", MODELS[model()], BLUE, () -> { c.phoneModel = (model() + 1) % MODELS.length; PhoneConfig.save(); });
 			value(g, "Case color", CASE_NAMES[Math.floorMod(c.caseColor, CASES.length)], BLUE, () -> { c.caseColor = (c.caseColor + 1) % CASES.length; PhoneConfig.save(); });
+			value(g, "Font", FONTS[Math.floorMod(c.font, FONTS.length)], BLUE, () -> { c.font = (Math.floorMod(c.font, FONTS.length) + 1) % FONTS.length; PhoneConfig.save(); });
 			value(g, "Wallpaper", fit(wallpaperName(), 80), BLUE, PhoneUi::nextWallpaper);
 			value(g, "Choose wallpaper image", "Choose…", BLUE, () -> {
 				dropTarget = "wall";
@@ -787,15 +852,16 @@ public final class PhoneUi {
 		WebView.draw(g, WV_X, wvY(), WV_W, wvH());
 		g.disableScissor();
 		int by = H - 34;
-		webBtn(g, 8, by, "Back", WebView::back);
-		webBtn(g, 62, by, "Home", () -> WebView.reload(webUrl));
-		webBtn(g, 116, by, "Reload", () -> WebView.reload(null));
+		webBtn(g, 6, by, "Back", WebView::back);
+		webBtn(g, 47, by, "Home", () -> WebView.reload(webUrl));
+		webBtn(g, 88, by, "Reload", () -> WebView.reload(null));
+		webBtn(g, 129, by, "Login", () -> { WebView.signIn(WebView.url().isEmpty() ? webUrl : WebView.url()); CallManager.toast("Sign in in the window, then close it"); });
 	}
 
 	private static void webBtn(GuiGraphics g, int x, int y, String label, Runnable r) {
-		rr(g, x, y, 46, 16, 8, 0xFF2C2C2E);
-		textC(g, label, x + 23, y + 4, 0.75f, WHITE);
-		hit(x, y, 46, 16, f -> r.run());
+		rr(g, x, y, 36, 16, 8, 0xFF2C2C2E);
+		textC(g, label, x + 18, y + 4, 0.75f, WHITE);
+		hit(x, y, 36, 16, f -> r.run());
 	}
 
 	private static void hint2(GuiGraphics g, String t, int y) { textC(g, t, W / 2, y, 0.8f, GRAY); }
@@ -945,8 +1011,9 @@ public final class PhoneUi {
 		Tex big = flip ? VideoFeed.local() : VideoFeed.remote();
 		boolean mainOk = big != null;
 		if (mainOk) { int[] sz = flip ? VideoFeed.localSize() : VideoFeed.remoteSize(); Gfx.blit(g, big, 2, 2, W - 4, H - 4, sz[0], sz[1], 0xFFFFFFFF); }
-		else mainOk = avatarView(g, !flip, W / 2f, 44 + 126, 140); // Gegenüber ohne Videoframes (z. B. ältere Mod-Version): Spielerfigur
+		else mainOk = avatarView(g, false, W / 2f, 44 + 126, 140); // peer without video frames (e.g. older mod version): player figure
 		g.disableScissor();
+		if (big != null) cornerMask(g, 2, 2, W - 4, H - 4, 12, 0xFF000000); // video has the screen's round corners
 		if (!mainOk) {
 			face(g, W / 2 - 24, 70, 48, flip ? myUuid() : CallManager.peerUuid, flip ? "" : CallManager.peerName);
 			textC(g, flip ? "Camera off" : "Waiting for video…", W / 2, 124, 0.9f, GRAY);
@@ -957,8 +1024,9 @@ public final class PhoneUi {
 		Tex small = flip ? VideoFeed.remote() : VideoFeed.local();
 		boolean pipOk = small != null;
 		if (pipOk) { int[] sz = flip ? VideoFeed.remoteSize() : VideoFeed.localSize(); int pw = 72 * sz[0] / Math.max(1, sz[1]); Gfx.blit(g, small, W - 35 - pw / 2, 26, pw, 72, sz[0], sz[1], 0xFFFFFFFF); }
-		else pipOk = avatarView(g, flip, W - 35, 30 + 32, 36);
+		else pipOk = avatarView(g, true, W - 35, 30 + 32, 36); // own figure (only while the own camera is on)
 		g.disableScissor();
+		cornerMask(g, W - 62, 26, 54, 72, 6, 0xFF14181D);
 		if (!pipOk) textC(g, "off", W - 35, 58, 0.8f, GRAY);
 		CallManager.Remote r = CallManager.remote;
 		textC(g, fit(CallManager.peerName, 90), 52, 24, 1.3f, WHITE);
@@ -998,7 +1066,7 @@ public final class PhoneUi {
 
 	private static void statusBar(GuiGraphics g) {
 		text(g, LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm")), 16, 6, 0.9f, WHITE);
-		rr(g, W / 2 - 18, 4, 36, 10, 5, 0xFF000000);
+		cutout(g);
 		int col = Relay.state == Relay.S.ONLINE ? WHITE : Relay.state == Relay.S.CONNECTING ? 0xFFFFD60A : 0xFF636366;
 		int lit = Relay.state == Relay.S.CONNECTING ? (int) (System.currentTimeMillis() / 250 % 5) : 4;
 		for (int i = 0; i < 4; i++) g.fill(W - 44 + i * 4, 13 - i * 2, W - 42 + i * 4, 14, i < lit ? col : 0xFF3A3A3C);

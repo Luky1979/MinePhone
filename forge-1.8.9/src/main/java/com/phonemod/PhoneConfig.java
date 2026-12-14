@@ -44,6 +44,8 @@ public final class PhoneConfig {
 	public boolean autoConnect = true, dnd = false, ringtoneOn = true, muteProximity = true,
 			videoDefault = true, hudOverlay = true, speaker = true;
 	public int ringtone = 0, ringVolume = 70, micGain = 100, caseColor = 0, wallpaper = 0;
+	/** 1.8.9 port: phone model (0 island, 1 notch, 2 punch hole, 3 classic) and UI font (0 Minecraft, 1 Arial, 2 Verdana). */
+	public int phoneModel = 0, font = 0;
 	/** Empty = built-in wallpaper, otherwise a file name in config/phone/wallpapers. */
 	public String wallpaperFile = "";
 	/** Optional path to a Chromium-based browser for the built-in browser; empty = search Edge/Chrome/Brave/... */

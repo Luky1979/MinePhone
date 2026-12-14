@@ -15,7 +15,7 @@ import org.apache.logging.log4j.Logger;
 import org.lwjgl.input.Keyboard;
 
 /** Forge 1.8.9 entry point (equivalent of the Fabric ClientModInitializer). Client-side only. */
-@Mod(modid = PhoneMod.MODID, name = "MinePhone", version = "1.1.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
+@Mod(modid = PhoneMod.MODID, name = "MinePhone", version = "1.2.0", clientSideOnly = true, acceptedMinecraftVersions = "[1.8.9]")
 public class PhoneMod {
 	public static final String MODID = "phone";
 	public static final Logger LOG = LogManager.getLogger("phone");
@@ -57,6 +57,14 @@ public class PhoneMod {
 	}
 
 	/** FaceTime camera picture, taken before the HUD is drawn so it shows only the world. */
+	@SubscribeEvent
+	public void onWorldLast(net.minecraftforge.client.event.RenderWorldLastEvent e) { VideoFeed.onWorldLast(); }
+
+	@SubscribeEvent
+	public void onRenderEnd(TickEvent.RenderTickEvent e) {
+		if (e.phase == TickEvent.Phase.END && Minecraft.getMinecraft().theWorld != null) VideoFeed.onFrameEnd(e.renderTickTime);
+	}
+
 	@SubscribeEvent
 	public void onHudPre(RenderGameOverlayEvent.Pre e) {
 		if (e.type == RenderGameOverlayEvent.ElementType.ALL) VideoFeed.beforePhoneDraw();

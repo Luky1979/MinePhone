@@ -31,7 +31,7 @@ public class PhoneScreen extends GuiScreen {
 	private double my() { return height - Mouse.getY() * height / (double) mc.displayHeight - 1; }
 
 	@Override public void drawScreen(int mouseX, int mouseY, float partialTicks) {
-		float s = Math.min(2f, (height - 16) / (float) PhoneUi.H);
+		float s = Math.min(2f, (height - 16) / (float) (PhoneUi.H + 2 * PhoneUi.insets()[1] - 12)); // classic model is taller
 		float rise = (1 - PhoneUi.ease((System.currentTimeMillis() - openedAt) / 320f)) * height * 0.5f; // phone slides up
 		PhoneUi.mouseX = mx(); PhoneUi.mouseY = my();
 		GuiGraphics g = new GuiGraphics();

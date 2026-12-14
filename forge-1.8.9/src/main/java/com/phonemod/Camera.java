@@ -57,7 +57,6 @@ final class Camera {
 		GlStateManager.translate(0, 0, -2000);
 
 		drawWorld(main, ow, oh);
-		if (selfie) Selfie.draw(ow, oh);
 
 		GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
 		pixels.clear();
@@ -81,6 +80,59 @@ final class Camera {
 			for (int x = y * ow; x < y * ow + ow; x++) out[x] |= 0xFF000000;
 		}
 		return out;
+	}
+
+	private static Framebuffer copy;
+
+	/**
+	 * Copies the finished world picture (called at the end of world rendering, before the hand and the HUD) from whatever
+	 * framebuffer the client draws into - Minecraft's, OptiFine's or Lunar's - by a scaled GPU blit into a small target, and
+	 * reads it back. Null if the driver has no framebuffer blit.
+	 */
+	static int[] copyWorld(int ow, int oh) {
+		org.lwjgl.opengl.ContextCapabilities caps = org.lwjgl.opengl.GLContext.getCapabilities();
+		boolean gl30 = caps.OpenGL30, ext = caps.GL_EXT_framebuffer_blit;
+		if (!OpenGlHelper.isFramebufferEnabled() || !(gl30 || ext)) return null;
+		if (copy == null) copy = new Framebuffer(ow, oh, false);
+		else if (copy.framebufferWidth != ow || copy.framebufferHeight != oh) copy.createBindFramebuffer(ow, oh);
+		if (pixels == null || pixels.capacity() < ow * oh) pixels = BufferUtils.createIntBuffer(ow * oh);
+		final int READ = 0x8CA8, DRAW = 0x8CA9, READ_BINDING = 0x8CAA, DRAW_BINDING = 0x8CA6;
+		int prevRead = GL11.glGetInteger(READ_BINDING), prevDraw = GL11.glGetInteger(DRAW_BINDING);
+		IntBuffer vp = BufferUtils.createIntBuffer(16);
+		GL11.glGetInteger(GL11.GL_VIEWPORT, vp);
+		int fx = vp.get(0), fy = vp.get(1), fw = vp.get(2), fh = vp.get(3);
+		if (fw <= 0 || fh <= 0) return null;
+		float ar = ow / (float) oh;
+		int cw = Math.round(Math.min(fw, fh * ar)), ch = Math.round(cw / ar), x0 = fx + (fw - cw) / 2, y0 = fy + (fh - ch) / 2;
+		boolean scissor = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+		GL11.glDisable(GL11.GL_SCISSOR_TEST);
+		for (int i = 0; i < 8 && GL11.glGetError() != GL11.GL_NO_ERROR; i++) { /* drop older errors, so only the blit's count */ }
+		try {
+			bind(gl30, DRAW, copy.framebufferObject);
+			if (gl30) org.lwjgl.opengl.GL30.glBlitFramebuffer(x0, y0, x0 + cw, y0 + ch, 0, 0, ow, oh, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+			else org.lwjgl.opengl.EXTFramebufferBlit.glBlitFramebufferEXT(x0, y0, x0 + cw, y0 + ch, 0, 0, ow, oh, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_LINEAR);
+			bind(gl30, READ, copy.framebufferObject);
+			GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
+			pixels.clear();
+			GL11.glReadPixels(0, 0, ow, oh, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, pixels);
+		} finally {
+			bind(gl30, READ, prevRead);
+			bind(gl30, DRAW, prevDraw);
+			if (scissor) GL11.glEnable(GL11.GL_SCISSOR_TEST);
+		}
+		if (GL11.glGetError() != GL11.GL_NO_ERROR) return null; // e.g. multisampled source: let the fallback try
+		int[] out = new int[ow * oh];
+		for (int y = 0; y < oh; y++) {
+			pixels.position((oh - 1 - y) * ow);
+			pixels.get(out, y * ow, ow);
+			for (int x = y * ow; x < y * ow + ow; x++) out[x] |= 0xFF000000;
+		}
+		return out;
+	}
+
+	private static void bind(boolean gl30, int target, int fbo) {
+		if (gl30) org.lwjgl.opengl.GL30.glBindFramebuffer(target, fbo);
+		else org.lwjgl.opengl.EXTFramebufferObject.glBindFramebufferEXT(target, fbo);
 	}
 
 	/** Centered portrait crop of the game picture, bilinear-filtered down to the target size. */
