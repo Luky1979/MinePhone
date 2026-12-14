@@ -38,7 +38,8 @@ public final class PhoneConfig {
 		public boolean video() { return video; }
 	}
 
-	public static final String DEFAULT_RELAY = "ws://5.231.54.117:45590";
+	/** Relay of this port (the Fabric versions default to the original author's relay, 5.231.54.117). */
+	public static final String DEFAULT_RELAY = "ws://151.243.213.147:45590";
 	public String relayUrl = DEFAULT_RELAY;
 	public boolean autoConnect = true, dnd = false, ringtoneOn = true, muteProximity = true,
 			videoDefault = true, hudOverlay = true, speaker = true;
